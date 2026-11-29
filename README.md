@@ -152,37 +152,87 @@ you sync.
 
 ## Quick start (no Docker, no Python)
 
-Download the `hozon-server` binary for your system from the releases. It is a single
-self-contained file, about 6 MB, with no runtime to install.
+### What you need
+
+* A **Switch 2 on 23.0.1 with kaiHEN working** — you can open hbmenu by holding R on a game.
+* A **PC on the same network**, holding the save folder you want to sync (an emulator's save
+  folder, for example).
+* A way to write to the console's **SD card**: a card reader is the simplest, an FTP homebrew
+  like Ounceshell also works.
+
+### 1. Download from the release
+
+* `hozon.nro` — the console side.
+* `hozon-server-<os>-<arch>` — a single file, no runtime to install. (`chmod +x` it on
+  Linux/macOS; on Windows just rename it to `hozon-server.exe`.)
+* `hozon.ini.example` — for reference; the wizard writes the real one.
+
+### 2. Run the wizard on the PC
 
 ```sh
-chmod +x hozon-server        # macOS / Linux (not needed on Windows)
-./hozon-server --setup       # Windows: hozon-server.exe --setup
+chmod +x hozon-server        # Windows: hozon-server.exe --setup
+./hozon-server --setup
 ```
 
-`--setup` finds the save folders, asks which ones to serve, generates a token, writes
-`hozon.ini` and starts serving. Then copy that one file to the SD card:
+It looks for the save folders, asks which to serve, generates a token, writes **`hozon.ini`**
+next to itself and starts serving on `http://<your-pc-ip>:30028`. If your firewall asks,
+allow that port. Leave it running.
+
+**If it finds nothing, or the folder it picked is wrong:** the folder Hozon wants is the one
+that contains one directory per game, each named with a 16-character hex title id.
 
 ```
+…/nand/user/save/<user id>/<save id>/
+   0100C3601518C000/     ← Civ VII
+   0400486024DEC000/     ← Ocarina of Time
+```
+
+Point it there yourself:
+
+```sh
+./hozon-server --setup --root native=/path/to/that/folder
+```
+
+Where to look:
+
+| Where you play | Typical save folder |
+|---|---|
+| Eden (Linux) | `~/.local/share/eden/nand/user/save/<user id>/<save id>` |
+| Lichii (portable) | `<Lichii folder>/user/nand/user/save/<user id>/<save id>` |
+| Eden (Windows) | `%APPDATA%\eden\nand\user\save\<user id>\<save id>` |
+| RetroArch saves/states | the folders under Settings → Directory (`~/.config/retroarch/saves`, or `~/.var/app/org.libretro.RetroArch/config/retroarch/{saves,states}` for Flatpak) |
+
+Still not sure? Start a game in your emulator and save once, then look for the folder that just
+gained a subfolder named with 16 hex characters. If you have several `<save id>` folders
+(one per emulator profile), pick the one whose titles you want.
+
+### 3. Put two files on the SD card
+
+```
+sdmc:/switch/hozon/hozon.nro
 sdmc:/switch/hozon/hozon.ini
 ```
 
-If it doesn't find your folders, hand them over yourself:
+Power the console off and use a card reader, or push them over FTP if you already have an FTP
+homebrew. `hozon.ini` holds your token, so it is never in this repository.
 
-```sh
-./hozon-server --setup --root native=/path/to/save/container
-```
+### 4. On the console
 
-`--setup` is only a convenience — the same binary *is* the server. For a script or a
-service, skip the wizard:
+hbmenu → `switch` → `hozon` → pick your user → press **A**. The list shows the saves on the
+console; after a sync, each row says `in sync` or what happened to it.
+
+### 5. The daily loop
+
+Play, **close the game**, open Hozon, press **A**. Let your sync tool carry the folder to the
+other machine. Before playing there, sync again — the save is one unit, so only one side should
+be writing.
+
+`--setup` is only a convenience: the same binary *is* the server. To run it without the wizard:
 
 ```sh
 ./hozon-server --root native=/path/to/saves --root retroarch-saves=/path/to/ra/saves \
                --token "$(openssl rand -hex 16)" --port 30028
 ```
-
-The server listens on the LAN and keeps its history in `hozon-history/` next to it unless
-`--history` says otherwise.
 
 ## Cart games: names and icons
 
