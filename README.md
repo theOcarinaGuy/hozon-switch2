@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="switch/hozon.jpg" alt="Hozon icon: an ocarina" width="160">
+</p>
+
 # Hozon (保存) — Switch 2 save sync
 
 ## Why Hozon exists
