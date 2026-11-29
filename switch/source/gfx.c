@@ -15,6 +15,8 @@
 #include "stb_truetype.h"
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
 
 #include "font_bold_ttf.h"
 #include "font_regular_ttf.h"
@@ -50,6 +52,7 @@ static int s_nverts;
 static GLuint s_tex_bound;
 static GLuint s_white;
 static GfxTex s_logo;
+static char s_shot_path[256];
 
 static Font s_fonts[F_COUNT];
 
@@ -261,6 +264,25 @@ void gfx_begin(void)
 void gfx_end(void)
 {
     flush();
+    if (s_shot_path[0]) {
+        unsigned char *px = malloc((size_t)s_w * s_h * 4);
+        if (px) {
+            glPixelStorei(GL_PACK_ALIGNMENT, 1);
+            glReadPixels(0, 0, s_w, s_h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            for (int y = 0; y < s_h / 2; y++) { /* GL is bottom-up */
+                unsigned char *a = px + (size_t)y * s_w * 4;
+                unsigned char *b = px + (size_t)(s_h - 1 - y) * s_w * 4;
+                for (int x = 0; x < s_w * 4; x++) {
+                    unsigned char t = a[x];
+                    a[x] = b[x];
+                    b[x] = t;
+                }
+            }
+            stbi_write_png(s_shot_path, s_w, s_h, 4, px, s_w * 4);
+            free(px);
+        }
+        s_shot_path[0] = 0;
+    }
     eglSwapBuffers(s_display, s_surface);
 }
 
@@ -336,5 +358,12 @@ GfxTex gfx_texture_jpeg(const uint8_t *data, size_t len, int *out_w, int *out_h)
     if (out_h) *out_h = h;
     return t;
 }
+
+void gfx_request_screenshot(const char *path)
+{
+    snprintf(s_shot_path, sizeof s_shot_path, "%s", path);
+}
+
+
 
 GfxTex gfx_logo(void) { return s_logo; }

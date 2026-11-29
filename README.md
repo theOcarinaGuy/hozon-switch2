@@ -229,6 +229,9 @@ cd server/go/hozon-server && ./build.sh          # -> dist/server/
 
 ## Not covered (yet)
 
+* Non-Latin user nicknames: the screen font is Latin-only, so a Japanese (or other non-Latin)
+  nickname shows as `Player` for now.
+
 * Device saves, such as games that save per console rather than per user.
 * Saves for games that are not on the console. Hozon cannot create a save the console has
   never made.

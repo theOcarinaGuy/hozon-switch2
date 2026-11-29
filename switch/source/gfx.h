@@ -41,3 +41,6 @@ GfxTex gfx_texture_jpeg(const uint8_t *data, size_t len, int *out_w, int *out_h)
 
 /* The app's own icon, decoded once at init. */
 GfxTex gfx_logo(void);
+
+/* Ask for one PNG of the next finished frame, written to path. */
+void gfx_request_screenshot(const char *path);

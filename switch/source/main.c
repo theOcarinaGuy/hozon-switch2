@@ -131,11 +131,16 @@ static int pick_user(int force_dialog)
     AccountProfile prof;
     AccountProfileBase base;
     strcpy(g_nick, "?");
-    if (R_SUCCEEDED(accountGetProfile(&prof, g_uid))) {
-        if (R_SUCCEEDED(accountProfileGet(&prof, NULL, &base)))
-            snprintf(g_nick, sizeof g_nick, "%s", base.nickname);
+    Result rc = accountGetProfile(&prof, g_uid);
+    printf("accountGetProfile rc=0x%08x\n", rc);
+    if (R_SUCCEEDED(rc)) {
+        Result rc2 = accountProfileGet(&prof, NULL, &base);
+        printf("accountProfileGet rc=0x%08x nick='%s'\n", rc2, R_SUCCEEDED(rc2) ? base.nickname : "");
+        if (R_SUCCEEDED(rc2)) snprintf(g_nick, sizeof g_nick, "%s", base.nickname);
         accountProfileClose(&prof);
     }
+    printf("user nick '%s'\n", g_nick);
+    fflush(stdout);
     return 0;
 }
 

@@ -102,6 +102,14 @@ void ui_init(const char *user, const char *server)
     g_scale = (float)gfx_height() / 720.0f;
     if (g_scale < 0.5f) g_scale = 0.5f;
     snprintf(g_user, sizeof g_user, "%s", user ? user : "?");
+    /* The atlas has ASCII only (32..127); a nickname with other bytes would
+     * otherwise draw nothing at all. Show a placeholder until the atlas covers
+     * more scripts. */
+    for (const char *p = g_user; *p; p++)
+        if ((unsigned char)*p >= 0x80) {
+            snprintf(g_user, sizeof g_user, "Player");
+            break;
+        }
     snprintf(g_server, sizeof g_server, "%s", server ? server : "");
 }
 
@@ -109,6 +117,14 @@ void ui_set_user(const char *user)
 {
     pthread_mutex_lock(&g_lock);
     snprintf(g_user, sizeof g_user, "%s", user ? user : "?");
+    /* The atlas has ASCII only (32..127); a nickname with other bytes would
+     * otherwise draw nothing at all. Show a placeholder until the atlas covers
+     * more scripts. */
+    for (const char *p = g_user; *p; p++)
+        if ((unsigned char)*p >= 0x80) {
+            snprintf(g_user, sizeof g_user, "Player");
+            break;
+        }
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -265,7 +281,12 @@ static void draw_footer(float W, float H)
 {
     float pad = 40 * g_scale;
     gfx_rect(0, H - 72 * g_scale, W, 72 * g_scale, COL_CARD);
-    gfx_text(F_REG18, pad, H - 46 * g_scale, "A Sync     X Preview     Y User     L/R Scroll     + Quit", COL_DIM);
+        char hints[160];
+    if (g_ntitles > ROWS_VISIBLE)
+        snprintf(hints, sizeof hints, "A Sync   X Preview   Y User   L/R Scroll   - Shot   + Quit");
+    else
+        snprintf(hints, sizeof hints, "A Sync   X Preview   Y User   - Shot   + Quit");
+    gfx_text(F_REG18, pad, H - 46 * g_scale, hints, COL_DIM);
     char line[160];
     if (g_have_last)
         snprintf(line, sizeof line, "last sync %s  ·  %d in sync, %d sent, %d received", g_last_time,
@@ -351,6 +372,14 @@ static void draw_help_modal(float W, float H)
 int ui_frame(uint64_t buttons_down)
 {
     u64 down = buttons_down;
+    if (down & HidNpadButton_Minus) { /* Minus: save a screenshot */
+        static int shot_no;
+        char path[96];
+        snprintf(path, sizeof path, "sdmc:/switch/hozon/shot-%02d.png", ++shot_no);
+        gfx_request_screenshot(path);
+        printf("screenshot %s\n", path);
+        fflush(stdout);
+    }
     if (down) { printf("ui: down=0x%llx screen=%d\n", (unsigned long long)down, (int)g_screen); fflush(stdout); }
     int act = UI_ACT_NONE;
 
