@@ -1,0 +1,25 @@
+# Hozon — HTTP bridge so the Switch .nro can sync into the server's Syncthing
+# save folders. Port 30028.
+#   - bound to the home LAN (the Switch is not on the tailnet) and the tailnet;
+#     no Caddy route, no public hostname, no port forward.
+#   - token in .env (HOZON_TOKEN), mode 0600.
+#   - history/ keeps every file the Switch overwrote or deleted, OUTSIDE the
+#     Syncthing tree.
+services:
+  hozon:
+    build: .
+    image: hozon:prod
+    container_name: hozon-prod
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - HOZON_ROOTS=eden=/saves/eden,retroarch-saves=/saves/retroarch-saves,retroarch-states=/saves/retroarch-states
+      - HOZON_HISTORY=/history
+      - HOZON_TMP=/saves/.hozon-tmp
+      - HOZON_PORT=8080
+    volumes:
+      - ../syncthing/saves:/saves
+      - ./history:/history
+    ports:
+      - "192.168.1.10:30028:8080"
+      - "100.64.0.10:30028:8080"

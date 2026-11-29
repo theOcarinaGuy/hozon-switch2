@@ -1,0 +1,9 @@
+dist/
+switch/build/
+switch/*.elf
+switch/*.nacp
+switch/*.nro
+switch/*.map
+linux/hozon-cli
+*.ini
+.env
