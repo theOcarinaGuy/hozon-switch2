@@ -171,3 +171,7 @@ cd server/go/hozon-server && ./build.sh          # -> dist/server/
 * Saves for games that are not on the console. Hozon cannot create a save the console has
   never made.
 * Automatic background sync. That would need a sysmodule; the .nro syncs when you press A.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
