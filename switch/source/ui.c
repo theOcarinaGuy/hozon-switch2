@@ -49,6 +49,9 @@ static char g_conf_what[224], g_conf_l[192], g_conf_r[192];
 static int g_choice, g_for_all;
 
 static char g_help_title[128], g_help_l1[224], g_help_l2[224];
+static char g_toast[96];
+static uint64_t g_toast_until_ns;
+static int g_toast_arm;
 
 
 static float g_scale = 1.0f;
@@ -102,14 +105,6 @@ void ui_init(const char *user, const char *server)
     g_scale = (float)gfx_height() / 720.0f;
     if (g_scale < 0.5f) g_scale = 0.5f;
     snprintf(g_user, sizeof g_user, "%s", user ? user : "?");
-    /* The atlas has ASCII only (32..127); a nickname with other bytes would
-     * otherwise draw nothing at all. Show a placeholder until the atlas covers
-     * more scripts. */
-    for (const char *p = g_user; *p; p++)
-        if ((unsigned char)*p >= 0x80) {
-            snprintf(g_user, sizeof g_user, "Player");
-            break;
-        }
     snprintf(g_server, sizeof g_server, "%s", server ? server : "");
 }
 
@@ -117,14 +112,6 @@ void ui_set_user(const char *user)
 {
     pthread_mutex_lock(&g_lock);
     snprintf(g_user, sizeof g_user, "%s", user ? user : "?");
-    /* The atlas has ASCII only (32..127); a nickname with other bytes would
-     * otherwise draw nothing at all. Show a placeholder until the atlas covers
-     * more scripts. */
-    for (const char *p = g_user; *p; p++)
-        if ((unsigned char)*p >= 0x80) {
-            snprintf(g_user, sizeof g_user, "Player");
-            break;
-        }
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -286,14 +273,14 @@ static void draw_footer(float W, float H)
         snprintf(hints, sizeof hints, "A Sync   X Preview   Y User   L/R Scroll   - Shot   + Quit");
     else
         snprintf(hints, sizeof hints, "A Sync   X Preview   Y User   - Shot   + Quit");
-    gfx_text(F_REG18, pad, H - 46 * g_scale, hints, COL_DIM);
+    gfx_text(F_BOLD24, pad, H - 52 * g_scale, hints, COL_TEXT);
     char line[160];
     if (g_have_last)
         snprintf(line, sizeof line, "last sync %s  ·  %d in sync, %d sent, %d received", g_last_time,
                  g_last_insync, g_last_sent, g_last_got);
     else
         snprintf(line, sizeof line, "%d title%s", g_ntitles, g_ntitles == 1 ? "" : "s");
-    gfx_text(F_REG18, W - pad - gfx_text_width(F_REG18, line), H - 46 * g_scale, line, COL_DIM);
+    gfx_text(F_REG24, W - pad - gfx_text_width(F_REG24, line), H - 52 * g_scale, line, COL_TEXT);
 }
 
 static void draw_sync_modal(float W, float H)
@@ -372,11 +359,18 @@ static void draw_help_modal(float W, float H)
 int ui_frame(uint64_t buttons_down)
 {
     u64 down = buttons_down;
+    if (g_toast_arm) {
+        g_toast_arm = 0;
+        g_toast_until_ns = armTicksToNs(armGetSystemTick()) + 1800000000ull;
+    }
     if (down & HidNpadButton_Minus) { /* Minus: save a screenshot */
         static int shot_no;
         char path[96];
         snprintf(path, sizeof path, "sdmc:/switch/hozon/shot-%02d.png", ++shot_no);
         gfx_request_screenshot(path);
+        const char *base = strrchr(path, '/');
+        snprintf(g_toast, sizeof g_toast, "Screenshot saved: %s", base ? base + 1 : path);
+        g_toast_arm = 1; /* shown on the next frame, never inside the capture */
         printf("screenshot %s\n", path);
         fflush(stdout);
     }
@@ -426,6 +420,13 @@ int ui_frame(uint64_t buttons_down)
     if (g_screen == ST_CONFLICT) draw_conflict_modal(W, H);
     if (g_screen == ST_RESULT) draw_result_modal(W, H);
     if (g_screen == ST_HELP) draw_help_modal(W, H);
+    if (g_toast[0] && armTicksToNs(armGetSystemTick()) < g_toast_until_ns) {
+        float tw = gfx_text_width(F_REG18, g_toast) + 40 * g_scale;
+        float tx = (W - tw) / 2, ty = H - 130 * g_scale;
+        gfx_rect(tx, ty, tw, 44 * g_scale, COL_CARD);
+        gfx_border(tx, ty, tw, 44 * g_scale, 1 * g_scale, COL_GREEN);
+        gfx_text(F_REG18, tx + 20 * g_scale, ty + 9 * g_scale, g_toast, COL_GREEN);
+    }
     gfx_end();
     pthread_mutex_unlock(&g_lock);
     return act;

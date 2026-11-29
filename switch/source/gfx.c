@@ -21,6 +21,129 @@
 #include "font_bold_ttf.h"
 #include "font_regular_ttf.h"
 #include "logo_jpg.h"
+#include "notosansjp_ttf.h"
+
+
+/* ------------------------------------------------------ CJK glyphs (on demand)
+ *
+ * A full Japanese atlas does not fit, so glyphs are rasterized the first time
+ * they are drawn and packed into a shared page. ASCII still comes from Mulish;
+ * everything above U+007F comes from Noto Sans JP. */
+
+#define CJK_ATLAS 2048
+#define CJK_MAX_GLYPHS 1024
+
+typedef struct {
+    int cp;
+    float advance;
+    float x, y, w, h;
+    float u0, v0, u1, v1;
+} CjkGlyph;
+
+static struct {
+    stbtt_fontinfo info;
+    int ready;
+    unsigned char *atlas;
+    GLuint tex;
+    int pen_x, pen_y, row_h;
+    CjkGlyph g[CJK_MAX_GLYPHS];
+    int ng;
+    float scale;
+} s_cjk;
+
+static void cjk_init(void)
+{
+    if (!stbtt_InitFont(&s_cjk.info, notosansjp_ttf,
+                        stbtt_GetFontOffsetForIndex(notosansjp_ttf, 0)))
+        return;
+    s_cjk.scale = stbtt_ScaleForPixelHeight(&s_cjk.info, 24);
+    s_cjk.atlas = calloc(1, (size_t)CJK_ATLAS * CJK_ATLAS * 4);
+    if (!s_cjk.atlas) return;
+    s_cjk.tex = gfx_texture_rgba(s_cjk.atlas, CJK_ATLAS, CJK_ATLAS);
+    s_cjk.pen_x = s_cjk.pen_y = s_cjk.row_h = 0;
+    s_cjk.ng = 0;
+    s_cjk.ready = 1;
+}
+
+static CjkGlyph *cjk_glyph(int cp)
+{
+    if (!s_cjk.ready) return NULL;
+    for (int i = 0; i < s_cjk.ng; i++)
+        if (s_cjk.g[i].cp == cp) return &s_cjk.g[i];
+    if (s_cjk.ng >= CJK_MAX_GLYPHS) return NULL;
+
+    int adv = 0, lsb = 0;
+    stbtt_GetCodepointHMetrics(&s_cjk.info, cp, &adv, &lsb);
+    int ix0, iy0, ix1, iy1;
+    stbtt_GetCodepointBitmapBox(&s_cjk.info, cp, s_cjk.scale, s_cjk.scale, &ix0, &iy0, &ix1, &iy1);
+    int w = ix1 - ix0, h = iy1 - iy0;
+
+    CjkGlyph *g = &s_cjk.g[s_cjk.ng];
+    memset(g, 0, sizeof *g);
+    g->cp = cp;
+    g->advance = adv * s_cjk.scale;
+    g->x = (float)ix0;
+    g->y = (float)iy0;
+    if (w <= 0 || h <= 0) {
+        s_cjk.ng++;
+        return g;
+    }
+    if (s_cjk.pen_x + w + 1 > CJK_ATLAS) {
+        s_cjk.pen_y += s_cjk.row_h + 1;
+        s_cjk.pen_x = 0;
+        s_cjk.row_h = 0;
+    }
+    if (s_cjk.pen_y + h + 1 > CJK_ATLAS) return NULL;
+
+    unsigned char *bmp = malloc((size_t)w * h);
+    unsigned char *rgba = malloc((size_t)w * h * 4);
+    if (!bmp || !rgba) {
+        free(bmp);
+        free(rgba);
+        return NULL;
+    }
+    stbtt_MakeCodepointBitmap(&s_cjk.info, bmp, w, h, w, s_cjk.scale, s_cjk.scale, cp);
+    for (int i = 0; i < w * h; i++) {
+        rgba[i * 4 + 0] = 255;
+        rgba[i * 4 + 1] = 255;
+        rgba[i * 4 + 2] = 255;
+        rgba[i * 4 + 3] = bmp[i];
+    }
+    for (int yy = 0; yy < h; yy++)
+        memcpy(s_cjk.atlas + ((size_t)(s_cjk.pen_y + yy) * CJK_ATLAS + s_cjk.pen_x) * 4,
+               rgba + (size_t)yy * w * 4, (size_t)w * 4);
+    glBindTexture(GL_TEXTURE_2D, s_cjk.tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, s_cjk.pen_x, s_cjk.pen_y, w, h, GL_RGBA, GL_UNSIGNED_BYTE,
+                    rgba);
+    free(bmp);
+    free(rgba);
+
+    g->w = (float)w;
+    g->h = (float)h;
+    g->u0 = (float)s_cjk.pen_x / CJK_ATLAS;
+    g->v0 = (float)s_cjk.pen_y / CJK_ATLAS;
+    g->u1 = (float)(s_cjk.pen_x + w) / CJK_ATLAS;
+    g->v1 = (float)(s_cjk.pen_y + h) / CJK_ATLAS;
+    s_cjk.pen_x += w + 1;
+    if (h > s_cjk.row_h) s_cjk.row_h = h;
+    s_cjk.ng++;
+    return g;
+}
+
+static int utf8_next(const char **pp)
+{
+    const unsigned char *p = (const unsigned char *)*pp;
+    int cp = *p++;
+    int extra = 0;
+    if (cp >= 0xF0) { cp &= 0x07; extra = 3; }
+    else if (cp >= 0xE0) { cp &= 0x0F; extra = 2; }
+    else if (cp >= 0xC0) { cp &= 0x1F; extra = 1; }
+    for (int i = 0; i < extra; i++)
+        if ((*p & 0xC0) == 0x80) cp = (cp << 6) | (*p++ & 0x3F);
+    *pp = (const char *)p;
+    return cp;
+}
 
 #define ATLAS_W 512
 #define ATLAS_H 512
@@ -201,6 +324,7 @@ int gfx_init(void)
     font_init(&s_fonts[F_REG24], font_regular_ttf, 24);
     font_init(&s_fonts[F_BOLD24], font_bold_ttf, 24);
     font_init(&s_fonts[F_BOLD40], font_bold_ttf, 40);
+    cjk_init();
 
     int lw = 0, lh = 0;
     s_logo = gfx_texture_jpeg(logo_jpg, logo_jpg_size, &lw, &lh);
@@ -303,26 +427,41 @@ void gfx_border(float x, float y, float w, float h, float t, uint32_t rgba)
 void gfx_text(GfxFont f, float x, float y, const char *s, uint32_t rgba)
 {
     Font *ft = &s_fonts[f];
-    y += ft->ascent;
-    bind_tex(ft->tex);
-    for (; *s; s++) {
-        int cp = (unsigned char)*s;
-        if (cp < FIRST_CP || cp >= FIRST_CP + NUM_CP) continue;
-        stbtt_aligned_quad q;
-        float xpos = x, ypos = y;
-        stbtt_GetPackedQuad(ft->chars, ATLAS_W, ATLAS_H, cp - FIRST_CP, &xpos, &ypos, &q, 1);
-        quad(q.x0, q.y0, q.x1 - q.x0, q.y1 - q.y0, q.s0, q.t0, q.s1, q.t1, rgba);
-        x = xpos;
+    float baseline = y + ft->ascent;
+    while (*s) {
+        int cp = utf8_next(&s);
+        if (cp < 0x80) {
+            if (cp < FIRST_CP || cp >= FIRST_CP + NUM_CP) continue;
+            bind_tex(ft->tex);
+            stbtt_aligned_quad q;
+            float xpos = x, ypos = baseline;
+            stbtt_GetPackedQuad(ft->chars, ATLAS_W, ATLAS_H, cp - FIRST_CP, &xpos, &ypos, &q, 1);
+            quad(q.x0, q.y0, q.x1 - q.x0, q.y1 - q.y0, q.s0, q.t0, q.s1, q.t1, rgba);
+            x = xpos;
+        } else {
+            CjkGlyph *g = cjk_glyph(cp);
+            if (!g) continue;
+            if (g->w > 0 && g->h > 0) {
+                bind_tex(s_cjk.tex);
+                quad(x + g->x, baseline + g->y, g->w, g->h, g->u0, g->v0, g->u1, g->v1, rgba);
+            }
+            x += g->advance;
+        }
     }
 }
 
 float gfx_text_width(GfxFont f, const char *s)
 {
     float x = 0;
-    for (; *s; s++) {
-        int cp = (unsigned char)*s;
-        if (cp < FIRST_CP || cp >= FIRST_CP + NUM_CP) continue;
-        x += s_fonts[f].chars[cp - FIRST_CP].xadvance;
+    while (*s) {
+        int cp = utf8_next(&s);
+        if (cp < 0x80) {
+            if (cp < FIRST_CP || cp >= FIRST_CP + NUM_CP) continue;
+            x += s_fonts[f].chars[cp - FIRST_CP].xadvance;
+        } else {
+            CjkGlyph *g = cjk_glyph(cp);
+            if (g) x += g->advance;
+        }
     }
     return x;
 }

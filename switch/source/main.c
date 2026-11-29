@@ -294,6 +294,11 @@ void ui_title_status(uint64_t tid, int status)
             if (!g_text_ui) ui_set_title_status(tid, status);
             return;
         }
+    if (g_ntstat < 64) {
+        g_tstat[g_ntstat].tid = tid;
+        g_tstat[g_ntstat].status = status;
+        g_ntstat++;
+    }
     if (!g_text_ui) ui_set_title_status(tid, status);
 }
 
