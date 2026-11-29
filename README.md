@@ -14,6 +14,19 @@ Switch 2 (hozon.nro) ──HTTP, LAN──▶ hozon-server ──files──▶ 
 * **RetroArch on the Switch**: `sdmc:/retroarch/saves` and `/states` are synced file by file
   against the `retroarch-saves` and `retroarch-states` roots.
 
+## You need (read this first)
+
+Hozon is a save-sync tool, **not an entry point**. It cannot install or launch kaiHEN, and it
+does nothing on a console where homebrew does not already run.
+
+* **Console:** a Switch 2 on firmware **23.0.1** with **kaiHEN already working** — you can boot
+  it through its entry point and reach **hbmenu**. If hbmenu does not open yet, set that up
+  first; Hozon cannot help with that step.
+* **PC:** a machine on the same network, holding **the save folder you want to sync**. The
+  server serves the folder you give it: if the folder is wrong or empty, nothing syncs.
+* **That folder is the sync.** Console saves land in it, and whatever you already use to move
+  files between machines (Syncthing, rsync, a NAS, a USB stick) carries them onward.
+
 ## The loop
 
 1. Play on the console, **close the game**, open Hozon, press **A**.
