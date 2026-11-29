@@ -100,6 +100,37 @@ you sync.
 4. If Hozon asks about a conflict, the side you just used is the one to keep (`A` = Switch,
    `Y` = PC).
 
+## Quick start (no Docker, no Python)
+
+Download the `hozon-server` binary for your system from the releases. It is a single
+self-contained file, about 6 MB, with no runtime to install.
+
+```sh
+chmod +x hozon-server        # macOS / Linux (not needed on Windows)
+./hozon-server --setup       # Windows: hozon-server.exe --setup
+```
+
+`--setup` finds the save folders, asks which ones to serve, generates a token, writes
+`hozon.ini` and starts serving. Then copy that one file to the SD card:
+
+```
+sdmc:/switch/hozon/hozon.ini
+```
+
+If it doesn't find your folders, hand them over yourself:
+
+```sh
+./hozon-server --setup --root native=/path/to/save/container
+```
+
+`--setup` is only a convenience — the same binary *is* the server. For a script or a
+service, skip the wizard:
+
+```sh
+./hozon-server --root native=/saves/eden --root retroarch-saves=/saves/ra \
+               --token "$(openssl rand -hex 16)" --port 30028
+```
+
 ## Run the server for your own folder
 
 The server only exposes a folder over HTTP so the console can reach it. It is not tied to any
@@ -154,6 +185,12 @@ docker run --rm -u $(id -u):$(id -g) -v "$PWD:/src" -w /src/switch ounce-devkit 
 # the hbmenu icon is switch/hozon.jpg (256x256 JPEG); delete hozon.nro to rebuild after changing it
 
 bash tests/docker.sh     # end-to-end: real server + engine on a mock Switch, 19 checks, ASan
+```
+
+The standalone server is Go, and needs only a Go toolchain to build:
+
+```bash
+cd server/go/hozon-server && ./build.sh          # -> dist/server/
 ```
 
 ## Server
