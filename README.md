@@ -4,6 +4,21 @@
 
 # Hozon (保存) — Switch 2 save sync
 
+> [!CAUTION]
+> **USE AT YOUR OWN RISK. BACK UP YOUR SAVES FIRST — AND KEEP BACKING THEM UP.**
+>
+> Hozon reads, overwrites and restores game saves on your console and on your PC. Homebrew
+> on a jailbroken Switch 2 is experimental, and a bug, a crash, a power cut, a full SD card,
+> a sync tool or a wrong answer to a conflict prompt **can corrupt or erase a save for good**.
+>
+> **The author(s) of Hozon are not responsible for any lost, corrupted or overwritten save
+> data, or for any other damage to your console, your PC or your files.** Hozon's own backups
+> are a safety net, not a guarantee. Before your first sync, and regularly afterwards, make
+> your own independent copy of every save you care about (for example with JKSV, and a copy
+> of your PC save folder) and keep it somewhere Hozon does not touch.
+>
+> See [Disclaimer](#disclaimer) for the full text.
+
 ## Why Hozon exists
 
 **You play the same game in two places, and you want one save that follows you.** Say you
@@ -201,6 +216,30 @@ cd server/go/hozon-server && ./build.sh          # -> dist/server/
   never made.
 * Automatic background sync. That would need a sysmodule; the .nro syncs when you press A.
 
+## Disclaimer
+
+Hozon is unofficial homebrew. It is not affiliated with, endorsed by or supported by Nintendo,
+and it only runs on consoles that have been modified to run unsigned code. Modifying a console
+may break its terms of use, void its warranty or get it banned from online services; that is
+your decision and your responsibility.
+
+Hozon is provided **"as is", without warranty of any kind**. By using it you accept that:
+
+* **Save data can be lost.** Syncing writes to your saves on both sides. A bug, a crash, a
+  power cut, a full or failing SD card, a network error, another sync tool acting at the same
+  time, or choosing the wrong side in a conflict can leave a save corrupted, overwritten with
+  older progress, or gone.
+* **You are responsible for your own backups.** Keep independent copies of every save you care
+  about, made with a different tool and stored outside every folder Hozon syncs. Make one
+  before your first sync and keep making them. Hozon's built-in backups (the last 10 on the
+  console, and the server's history folder) can be lost along with everything else.
+* **The author(s) and contributors accept no liability** for any loss of save data, game
+  progress, files, or for any damage to consoles, computers or other devices, however it is
+  caused, as far as the law allows.
+
+If you are not comfortable with that, do not use Hozon.
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The license's own "AS IS" and "no liability" terms apply on top
+of the disclaimer above.
