@@ -19,6 +19,8 @@
 >
 > See [Disclaimer](#disclaimer) for the full text.
 
+![Hozon on a Switch 2: saves listed with their status](docs/hozon-ui.png)
+
 ## Why Hozon exists
 
 **You play the same game in two places, and you want one save that follows you.** Say you
