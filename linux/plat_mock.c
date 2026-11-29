@@ -83,3 +83,9 @@ int main(int argc, char **argv) {
     Stats st;
     return hozon_sync(&cfg, &st) < 0 ? 2 : (st.errors ? 1 : 0);
 }
+
+void ui_title_status(uint64_t tid, int status)
+{
+    (void)tid;
+    (void)status;
+}

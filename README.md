@@ -182,6 +182,23 @@ service, skip the wizard:
 The server listens on the LAN and keeps its history in `hozon-history/` next to it unless
 `--history` says otherwise.
 
+## Cart games: names and icons
+
+Hozon shows each save with the game's name and icon, taken from the console's control data.
+Installed games have that data; **cart-only games do not** — libnx exposes no game-card
+control-data source, so those rows show `Unknown title` and a neutral icon.
+
+You can label them once in `sdmc:/switch/hozon/names.txt`, one line per title:
+
+```
+# <title id> = <name>
+0400486024DEC000 = The Legend of Zelda: Ocarina of Time
+04008E001F098000 = Nintendo Switch Sports Resort
+```
+
+The title id is the long hex string under the name in the list. The file is read at start-up;
+icons still cannot be read for carts.
+
 ## Install on the Switch
 
 1. Build the NRO (see below) or use the one attached to the release.

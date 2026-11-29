@@ -1,30 +1,67 @@
-/* Hozon (保存) — Switch save sync. libnx platform layer + UI. */
+/* Hozon (保存) — Switch 2 save sync.
+ *
+ * This file is the platform layer (libnx/libounce), the one place where the
+ * engine's UI hooks are dispatched (graphical screen or the text console), and
+ * the loop that runs the sync on a worker thread so the screen keeps drawing.
+ */
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <switch.h>
 
+#include "gfx.h"
 #include "hozon.h"
 #include "plat.h"
+#include "ui.h"
 
 #define MOUNT "hzsave"
-#define DEFAULT_JOURNAL 0x40000ULL  /* used when the game's NACP is unavailable */
+#define DEFAULT_JOURNAL 0x40000ULL
+#define MAX_ICONS 12
 
 static AccountUid g_uid;
 static char g_nick[0x21];
 static PadState g_pad;
 static int g_mounted;
+static int g_text_ui; /* 1 = no GL available, use the console UI */
 
 /* -------------------------------------------------------------- platform */
 
 const char *plat_data_dir(void) { return "sdmc:/switch/hozon"; }
 
-static int title_cmp(const void *a, const void *b) {
+
+/* Title metadata for a game. Only installed titles answer Storage; cart-only
+ * games may answer another source. Every attempt is logged, so the UI log says
+ * which source (if any) works on this console. */
+static int ctl_lookup(uint64_t tid, NsApplicationControlData *ctl, u64 *out_sz)
+{
+    static const NsApplicationControlSource sources[] = {
+        NsApplicationControlSource_Storage,
+        NsApplicationControlSource_StorageOnly,
+        NsApplicationControlSource_CacheOnly,
+    };
+    static const char *const names[] = {"Storage", "StorageOnly", "CacheOnly"};
+    for (int i = 0; i < 3; i++) {
+        u64 sz = 0;
+        Result rc = nsGetApplicationControlData(sources[i], tid, ctl, sizeof *ctl, &sz);
+        printf("ctl %016lX src=%-11s rc=0x%08x size=%llu\n", (unsigned long)tid, names[i], rc,
+               (unsigned long long)sz);
+        if (R_SUCCEEDED(rc) && sz >= sizeof(NacpStruct)) {
+            *out_sz = sz;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static int title_cmp(const void *a, const void *b)
+{
     return strcasecmp(((const NativeTitle *)a)->name, ((const NativeTitle *)b)->name);
 }
 
-int plat_native_list(NativeTitle **out, size_t *n) {
+int plat_native_list(NativeTitle **out, size_t *n)
+{
     *out = NULL;
     *n = 0;
     FsSaveDataInfoReader rd;
@@ -38,11 +75,12 @@ int plat_native_list(NativeTitle **out, size_t *n) {
         *out = realloc(*out, (*n + 1) * sizeof **out);
         NativeTitle *t = &(*out)[(*n)++];
         t->tid = info.application_id;
-        snprintf(t->name, sizeof t->name, "%016lX", info.application_id);
+        snprintf(t->name, sizeof t->name, "Unknown title");
         t->journal = DEFAULT_JOURNAL;
         u64 sz = 0;
-        if (ctl && R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage, t->tid, ctl,
-                                                           sizeof *ctl, &sz))) {
+        int have_ctl = 0;
+        if (ctl && ctl_lookup(t->tid, ctl, &sz) == 0) have_ctl = 1;
+        if (have_ctl) {
             NacpLanguageEntry *le = NULL;
             if (R_SUCCEEDED(nacpGetLanguageEntry(&ctl->nacp, &le)) && le && le->name[0])
                 snprintf(t->name, sizeof t->name, "%s", le->name);
@@ -57,7 +95,8 @@ int plat_native_list(NativeTitle **out, size_t *n) {
     return 0;
 }
 
-int plat_native_mount(uint64_t tid, char *root, size_t rootsz) {
+int plat_native_mount(uint64_t tid, char *root, size_t rootsz)
+{
     if (g_mounted) plat_native_unmount();
     FsFileSystem fs;
     if (R_FAILED(fsOpen_SaveData(&fs, tid, g_uid))) return -1;
@@ -69,12 +108,37 @@ int plat_native_mount(uint64_t tid, char *root, size_t rootsz) {
 
 int plat_native_commit(void) { return R_SUCCEEDED(fsdevCommitDevice(MOUNT)) ? 0 : -1; }
 
-void plat_native_unmount(void) {
+void plat_native_unmount(void)
+{
     if (g_mounted) fsdevUnmountDevice(MOUNT);
     g_mounted = 0;
 }
 
-/* -------------------------------------------------------------------- ui */
+/* ---------------------------------------------------------------- account */
+
+static int pick_user(int force_dialog)
+{
+    AccountUid uids[ACC_USER_LIST_SIZE];
+    s32 total = 0;
+    if (R_FAILED(accountListAllUsers(uids, ACC_USER_LIST_SIZE, &total)) || total < 1) return -1;
+    if (total == 1 && !force_dialog)
+        g_uid = uids[0];
+    else if (force_dialog || R_FAILED(accountGetPreselectedUser(&g_uid))) {
+        PselUserSelectionSettings s = {0};
+        if (R_FAILED(pselShowUserSelector(&g_uid, &s))) return -1;
+    }
+    AccountProfile prof;
+    AccountProfileBase base;
+    strcpy(g_nick, "?");
+    if (R_SUCCEEDED(accountGetProfile(&prof, g_uid))) {
+        if (R_SUCCEEDED(accountProfileGet(&prof, NULL, &base)))
+            snprintf(g_nick, sizeof g_nick, "%s", base.nickname);
+        accountProfileClose(&prof);
+    }
+    return 0;
+}
+
+/* -------------------------------------------------------- text fallback UI */
 
 #define CLR "\x1b[2K\r"
 #define DIM "\x1b[90m"
@@ -84,31 +148,8 @@ void plat_native_unmount(void) {
 #define RED "\x1b[31m"
 #define RST "\x1b[0m"
 
-void ui_log(const char *fmt, ...) {
-    char line[512];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(line, sizeof line, fmt, ap);
-    va_end(ap);
-    const char *col = strstr(line, "!") == line + 2 || line[0] == '!' ? RED
-                      : !strncmp(line, "==", 2)                      ? CYN
-                      : !strncmp(line, "  ->", 4) || !strncmp(line, "  <-", 4) ? GRN
-                                                                            : "";
-    printf(CLR "%s%s" RST "\n", col, line);
-    consoleUpdate(NULL);
-}
-
-void ui_progress(const char *fmt, ...) {
-    char line[512];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(line, sizeof line, fmt, ap);
-    va_end(ap);
-    printf(CLR DIM "%.78s" RST, line);
-    consoleUpdate(NULL);
-}
-
-static u64 wait_buttons(u64 mask) {
+static u64 wait_buttons(u64 mask)
+{
     while (appletMainLoop()) {
         padUpdate(&g_pad);
         u64 k = padGetButtonsDown(&g_pad) & mask;
@@ -118,7 +159,24 @@ static u64 wait_buttons(u64 mask) {
     return 0;
 }
 
-int ui_conflict(const char *what, const char *ld, const char *rd, int *for_all) {
+static void text_log(const char *line)
+{
+    const char *col = strstr(line, "!") == line + 2 || line[0] == '!' ? RED
+                      : !strncmp(line, "==", 2)                      ? CYN
+                      : !strncmp(line, "  ->", 4) || !strncmp(line, "  <-", 4) ? GRN
+                                                                             : "";
+    printf(CLR "%s%s" RST "\n", col, line);
+    consoleUpdate(NULL);
+}
+
+static void text_progress(const char *line)
+{
+    printf(CLR DIM "%.78s" RST, line);
+    consoleUpdate(NULL);
+}
+
+static int text_conflict(const char *what, const char *ld, const char *rd, int *for_all)
+{
     *for_all = 0;
     printf(CLR "\n" YEL "Changed on BOTH sides since the last sync:" RST "\n  %s\n", what);
     printf("  Switch: %s\n  PC:     %s\n", ld, rd);
@@ -137,89 +195,315 @@ int ui_conflict(const char *what, const char *ld, const char *rd, int *for_all) 
     return CHOICE_SKIP;
 }
 
-/* ------------------------------------------------------------------ main */
+/* -------------------------------------------------- last-run status file */
 
-static int pick_user(int force_dialog) {
-    AccountUid uids[ACC_USER_LIST_SIZE];
-    s32 total = 0;
-    if (R_FAILED(accountListAllUsers(uids, ACC_USER_LIST_SIZE, &total)) || total < 1) return -1;
-    if (total == 1 && !force_dialog)
-        g_uid = uids[0];
-    else if (force_dialog || R_FAILED(accountGetPreselectedUser(&g_uid))) {
-        PselUserSelectionSettings s = {0};
-        if (R_FAILED(pselShowUserSelector(&g_uid, &s))) return -1;
+/* sdmc:/switch/hozon/status.txt keeps the outcome of the last sync, so the
+ * list shows "in sync" right after a launch instead of "not synced". */
+#define STATUS_FILE "sdmc:/switch/hozon/status.txt"
+
+static struct { uint64_t tid; int status; } g_tstat[64];
+static int g_ntstat;
+static int g_last_insync, g_last_sent, g_last_got;
+static char g_last_hhmm[8];
+
+static void status_load(void)
+{
+    FILE *f = fopen(STATUS_FILE, "r");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "last ", 5)) {
+            int insync = 0, sent = 0, got = 0;
+            if (sscanf(line + 5, "%d %d %d %7s", &insync, &sent, &got, g_last_hhmm) == 4) {
+                g_last_insync = insync;
+                g_last_sent = sent;
+                g_last_got = got;
+            }
+            continue;
+        }
+        unsigned long long tid = 0;
+        int st = 0;
+        if (sscanf(line, "%llx %d", &tid, &st) == 2 && g_ntstat < 64) {
+            g_tstat[g_ntstat].tid = (uint64_t)tid;
+            g_tstat[g_ntstat].status = st;
+            g_ntstat++;
+        }
     }
-    AccountProfile prof;
-    AccountProfileBase base;
-    strcpy(g_nick, "?");
-    if (R_SUCCEEDED(accountGetProfile(&prof, g_uid))) {
-        if (R_SUCCEEDED(accountProfileGet(&prof, NULL, &base))) snprintf(g_nick, sizeof g_nick, "%s", base.nickname);
-        accountProfileClose(&prof);
+    fclose(f);
+}
+
+static void status_save(void)
+{
+    FILE *f = fopen(STATUS_FILE, "w");
+    if (!f) return;
+    for (int i = 0; i < g_ntstat; i++)
+        fprintf(f, "%016llX %d\n", (unsigned long long)g_tstat[i].tid, g_tstat[i].status);
+    if (g_last_hhmm[0])
+        fprintf(f, "last %d %d %d %s\n", g_last_insync, g_last_sent, g_last_got, g_last_hhmm);
+    fclose(f);
+}
+
+static int status_lookup(uint64_t tid)
+{
+    for (int i = 0; i < g_ntstat; i++)
+        if (g_tstat[i].tid == tid) return g_tstat[i].status;
+    return -1;
+}
+
+/* ---------------------------------------------------------- engine hooks */
+
+void ui_log(const char *fmt, ...)
+{
+    char line[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    if (g_text_ui) text_log(line);
+    else ui_ev_log(line);
+}
+
+void ui_progress(const char *fmt, ...)
+{
+    char line[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    if (g_text_ui) text_progress(line);
+    else ui_ev_progress(line);
+}
+
+int ui_conflict(const char *what, const char *ld, const char *rd, int *for_all)
+{
+    return g_text_ui ? text_conflict(what, ld, rd, for_all)
+                     : ui_ev_conflict(what, ld, rd, for_all);
+}
+
+void ui_title_status(uint64_t tid, int status)
+{
+    for (int i = 0; i < g_ntstat; i++)
+        if (g_tstat[i].tid == tid) {
+            g_tstat[i].status = status;
+            if (!g_text_ui) ui_set_title_status(tid, status);
+            return;
+        }
+    if (!g_text_ui) ui_set_title_status(tid, status);
+}
+
+/* -------------------------------------------------------------- engine */
+
+static Config g_cfg;
+static Stats g_st;
+static volatile int g_running;
+static int g_cfg_ok;
+
+static void *sync_thread(void *arg)
+{
+    (void)arg;
+    hozon_sync(&g_cfg, &g_st);
+    g_last_insync = g_st.in_sync;
+    g_last_sent = g_st.pushed;
+    g_last_got = g_st.pulled;
+    {
+        time_t now = time(NULL);
+        struct tm *tmv = localtime(&now);
+        if (tmv) strftime(g_last_hhmm, sizeof g_last_hhmm, "%H:%M", tmv);
     }
+    status_save();
+    ui_sync_end(g_st.in_sync, g_st.pushed, g_st.pulled, g_st.conflicts_skipped, g_st.warnings,
+                g_st.errors);
+    g_running = 0;
+    return NULL;
+}
+
+static void start_sync(int dry_run)
+{
+    static pthread_t th;
+    printf("start_sync dry=%d running=%d cfg_ok=%d\n", dry_run, g_running, g_cfg_ok);
+    fflush(stdout);
+    if (g_running || !g_cfg_ok) return;
+    g_cfg.dry_run = dry_run;
+    g_running = 1;
+    ui_sync_begin();
+    appletBeginBlockingHomeButton(0);
+    if (pthread_create(&th, NULL, sync_thread, NULL) != 0) {
+        g_running = 0;
+        appletEndBlockingHomeButton();
+    }
+}
+
+/* ---------------------------------------------------------------- titles */
+
+
+/* Cart-only titles have no control data (libnx has no gamecard source), so
+ * their names come from an optional override file:
+ *   sdmc:/switch/hozon/names.txt
+ *   0400486024DEC000 = Ocarina of Time
+ */
+static void load_name_overrides(UiTitle *titles, size_t n)
+{
+    FILE *f = fopen("sdmc:/switch/hozon/names.txt", "r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        char *eq = strchr(line, '=');
+        if (!eq || line[0] == '#' || line[0] == '\n') continue;
+        *eq = 0;
+        uint64_t tid = strtoull(line, NULL, 16);
+        char *name = eq + 1;
+        while (*name == ' ' || *name == '\t') name++;
+        size_t len = strlen(name);
+        while (len && (name[len - 1] == '\n' || name[len - 1] == '\r' || name[len - 1] == ' '))
+            name[--len] = 0;
+        if (!len) continue;
+        for (size_t i = 0; i < n; i++)
+            if (titles[i].tid == tid) snprintf(titles[i].name, sizeof titles[i].name, "%s", name);
+    }
+    fclose(f);
+}
+
+static void build_titles(void)
+{
+    NativeTitle *titles = NULL;
+    size_t n = 0;
+    if (plat_native_list(&titles, &n) != 0) return;
+
+    UiTitle *ui = calloc(n ? n : 1, sizeof *ui);
+    int decoded = 0;
+    NsApplicationControlData *ctl = malloc(sizeof *ctl);
+    for (size_t i = 0; i < n; i++) {
+        UiTitle *u = &ui[i];
+        u->tid = titles[i].tid;
+        snprintf(u->name, sizeof u->name, "%s", titles[i].name);
+        snprintf(u->tid_str, sizeof u->tid_str, "%016lX", titles[i].tid);
+        u->status = UI_ST_UNKNOWN;
+        {
+            int st = status_lookup(u->tid);
+            if (st >= 0) u->status = st;
+        }
+        u->icon = 0;
+        if (ctl && decoded < MAX_ICONS) {
+            u64 sz = 0;
+            int ok = ctl_lookup(u->tid, ctl, &sz) == 0;
+            if (ok && sz > sizeof(NacpStruct)) {
+                int iw = 0, ih = 0;
+                size_t icon_len = (size_t)(sz - sizeof(NacpStruct));
+                if (icon_len > sizeof ctl->icon) icon_len = sizeof ctl->icon;
+                u->icon = gfx_texture_jpeg(ctl->icon, icon_len, &iw, &ih);
+                if (u->icon) decoded++;
+            }
+        }
+    }
+    free(ctl);
+    free(titles);
+    load_name_overrides(ui, n);
+    ui_set_titles(ui, (int)n);
+    free(ui);
+}
+
+/* ---------------------------------------------------------------- text UI */
+
+static int run_text_ui(void)
+{
+    consoleInit(NULL);
+    consoleClear();
+    printf(CYN "Hozon " HOZON_VERSION RST "  -  save sync\n");
+    printf(DIM "user %s   server %s" RST "\n\n", g_nick, g_cfg.server);
+
+    while (appletMainLoop()) {
+        padUpdate(&g_pad);
+        u64 k = padGetButtonsDown(&g_pad);
+        if (k & HidNpadButton_Plus) break;
+        if (k & HidNpadButton_A) {
+            consoleClear();
+            g_cfg.dry_run = 0;
+            appletBeginBlockingHomeButton(0);
+            hozon_sync(&g_cfg, &g_st);
+            appletEndBlockingHomeButton();
+            printf("\n" DIM "A again to sync   + quit" RST "\n");
+            consoleUpdate(NULL);
+        }
+    }
+    consoleExit(NULL);
     return 0;
 }
 
-static void header(const Config *cfg) {
-    consoleClear();
-    printf(CYN "Hozon " HOZON_VERSION RST "  -  save sync\n");
-    printf(DIM "user %s   server %s" RST "\n", g_nick, cfg->server);
-    printf(DIM "%s%d folder(s)" RST "\n\n", cfg->native_enabled ? "Switch saves + " : "", cfg->nfolders);
-    printf("  A  Sync now\n  X  Preview (changes nothing)\n  Y  Change user\n  +  Quit\n\n");
-    if (appletGetAppletType() != AppletType_Application && appletGetAppletType() != AppletType_SystemApplication)
-        printf(DIM "  (album/applet mode - fine for saves; hold R on a game for full RAM)" RST "\n\n");
-    consoleUpdate(NULL);
-}
+/* ------------------------------------------------------------------ main */
 
-int main(void) {
-    consoleInit(NULL);
+int main(void)
+{
+    freopen("sdmc:/hozon-ui.log", "w", stdout);
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&g_pad);
     socketInitializeDefault();
     accountInitialize(AccountServiceType_Application);
     nsInitialize();
 
-    Config cfg;
-    int cfg_ok = hozon_load_config(&cfg) == 0;
-    if (!cfg_ok) {
-        printf("\nCopy hozon.ini to sdmc:/switch/hozon/hozon.ini\n(see README). Press + to quit.\n");
-        consoleUpdate(NULL);
-        wait_buttons(HidNpadButton_Plus);
-        goto out;
-    }
     if (pick_user(0) != 0) {
-        printf("No user account selected. Press + to quit.\n");
+        consoleInit(NULL);
+        printf("No user account selected.\n");
         consoleUpdate(NULL);
         wait_buttons(HidNpadButton_Plus);
+        consoleExit(NULL);
         goto out;
     }
-    header(&cfg);
-    while (appletMainLoop()) {
-        u64 k = wait_buttons(HidNpadButton_A | HidNpadButton_X | HidNpadButton_Y | HidNpadButton_Plus);
-        if (!k || (k & HidNpadButton_Plus)) break;
-        if (k & HidNpadButton_Y) {
-            pick_user(1);
-            header(&cfg);
-            continue;
+
+    g_cfg_ok = hozon_load_config(&g_cfg) == 0;
+
+    status_load();
+
+    if (gfx_init() != 0) {
+        g_text_ui = 1;
+        if (!g_cfg_ok) {
+            consoleInit(NULL);
+            printf("\nNo hozon.ini in sdmc:/switch/hozon/.\n");
+            printf("Run hozon-server --setup on the PC and copy hozon.ini there.\n");
+            consoleUpdate(NULL);
+            wait_buttons(HidNpadButton_Plus);
+            consoleExit(NULL);
+            goto out;
         }
-        consoleClear();
-        cfg.dry_run = !!(k & HidNpadButton_X);
-        printf(CYN "%s for %s ..." RST "\n\n", cfg.dry_run ? "Preview" : "Syncing", g_nick);
-        consoleUpdate(NULL);
-        appletBeginBlockingHomeButton(0); /* never suspend half-way through writing a save */
-        Stats st;
-        hozon_sync(&cfg, &st);
-        appletEndBlockingHomeButton();
-        printf("\n" DIM "B back to menu   + quit" RST "\n");
-        consoleUpdate(NULL);
-        k = wait_buttons(HidNpadButton_B | HidNpadButton_Plus);
-        if (!k || (k & HidNpadButton_Plus)) break;
-        header(&cfg);
+        run_text_ui();
+        goto out;
     }
+
+    ui_init(g_nick, g_cfg_ok ? g_cfg.server : "");
+    if (g_last_hhmm[0]) ui_set_last(g_last_insync, g_last_sent, g_last_got, g_last_hhmm);
+    if (g_cfg_ok) {
+        build_titles();
+    } else {
+        ui_show_help("No hozon.ini", "Copy hozon.ini to sdmc:/switch/hozon/hozon.ini",
+                     "Run hozon-server --setup on the PC to make one.");
+    }
+
+    while (appletMainLoop()) {
+        if (!g_running) appletEndBlockingHomeButton();
+        padUpdate(&g_pad);
+        int act = ui_frame(padGetButtonsDown(&g_pad));
+        if (act != UI_ACT_NONE) {
+            printf("action %d\n", act);
+            fflush(stdout);
+        }
+        if (act == UI_ACT_QUIT)
+            break;
+        else if (act == UI_ACT_SYNC)
+            start_sync(0);
+        else if (act == UI_ACT_PREVIEW)
+            start_sync(1);
+        else if (act == UI_ACT_USER) {
+            pick_user(1);
+            ui_set_user(g_nick);
+        }
+    }
+    gfx_shutdown();
+
 out:
     plat_native_unmount();
     nsExit();
     accountExit();
     socketExit();
-    consoleExit(NULL);
     return 0;
 }

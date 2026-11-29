@@ -888,12 +888,15 @@ static void sync_native(Ctx *c) {
         if (act == ACT_NOOP) {
             state_set("native", tid, hL);
             c->st->in_sync++;
+            ui_title_status(t->tid, TITLE_IN_SYNC);
         } else if (act == ACT_PUSH && !L.n) {
             ui_log("  !  %s: save is empty here - not deleting the PC copy", what);
             c->st->warnings++;
+            ui_title_status(t->tid, TITLE_SKIPPED);
         } else if (act == ACT_PULL && !R.n) {
             ui_log("  !  %s: gone on the PC - keeping this save", what);
             c->st->warnings++;
+            ui_title_status(t->tid, TITLE_SKIPPED);
         } else if (cfg->dry_run) {
             ui_log("  %s %s", act == ACT_PUSH ? "->" : "<-", what);
         } else if (act == ACT_PUSH) {
@@ -907,15 +910,21 @@ static void sync_native(Ctx *c) {
                 state_set("native", tid, hL);
                 ui_log("  -> %s  sent to PC", what);
                 c->st->pushed++;
-            } else
+                ui_title_status(t->tid, TITLE_SENT);
+            } else {
                 c->st->errors++;
+                ui_title_status(t->tid, TITLE_FAILED);
+            }
         } else {
             if (pull_native(c, t, cfg->native_remote, tid, &L, &R) == 0) {
                 state_set("native", tid, hR);
                 ui_log("  <- %s  got PC save", what);
                 c->st->pulled++;
-            } else
+                ui_title_status(t->tid, TITLE_RECEIVED);
+            } else {
                 c->st->errors++;
+                ui_title_status(t->tid, TITLE_FAILED);
+            }
         }
     next:
         list_free(&L);

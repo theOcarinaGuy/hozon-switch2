@@ -33,3 +33,14 @@ enum { CHOICE_SKIP = 0, CHOICE_LOCAL = 1, CHOICE_REMOTE = 2, CHOICE_NEWER = 3 };
  * each side (size, date). Returns a CHOICE_*; *for_all is set when the user
  * wants the same answer for every remaining conflict in this run. */
 int ui_conflict(const char *what, const char *local_desc, const char *remote_desc, int *for_all);
+
+/* What happened to one title during this run, so the screen can show it. */
+enum {
+    TITLE_IN_SYNC = 0, /* nothing to do */
+    TITLE_SENT,        /* console -> PC */
+    TITLE_RECEIVED,    /* PC -> console */
+    TITLE_CONFLICT,    /* left for the user */
+    TITLE_SKIPPED,     /* nothing was changed on purpose */
+    TITLE_FAILED,      /* read/write problem */
+};
+void ui_title_status(uint64_t tid, int status);
