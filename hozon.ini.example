@@ -1,0 +1,19 @@
+# Hozon config - the server's --setup writes this for you.
+# Lives at sdmc:/switch/hozon/hozon.ini on the SD card.
+server = http://192.168.1.10:30028
+token  = change-me
+
+# Real Switch game saves <-> the folder you gave the server as "native"
+[native]
+remote = native
+
+# RetroArch on the Switch. In RetroArch set Settings > Directory:
+#   Save Files  = /retroarch/saves     Save States = /retroarch/states
+# and Settings > Saving > "Sort Saves/States into Folders by Core Name" = ON
+[folder retroarch-saves]
+local  = sdmc:/retroarch/saves
+remote = retroarch-saves
+
+[folder retroarch-states]
+local  = sdmc:/retroarch/states
+remote = retroarch-states
