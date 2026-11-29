@@ -1,5 +1,29 @@
 # Hozon (保存) — Switch 2 save sync
 
+## Why Hozon exists
+
+**You play the same game in two places, and you want one save that follows you.** Say you
+start a game on your Switch 2 at home and carry on in an emulator on your PC, or on another
+handheld. Each place keeps its own save, so progress made in one place is missing in the other.
+
+On a PC or an Android handheld this is solved: Syncthing (or any sync tool) keeps a save
+folder the same everywhere. The Switch 2 is where it breaks:
+
+* **Its saves are not files you can reach.** They live inside the console's system storage,
+  so a sync tool has nothing to point at.
+* **Syncthing cannot run on it.** Syncthing is written in Go, and Go cannot build programs
+  for the Switch's operating system.
+* **The manual way is slow and easy to get wrong.** Export with a save manager such as JKSV,
+  copy over FTP or the SD card, import on the other side — every time, in the right
+  direction, without overwriting the newer save by mistake.
+
+Hozon fills that gap. It opens the console's saves itself and syncs them with a folder on
+your PC in **one button press, in both directions**: it uploads what changed on the console,
+downloads what changed on the PC, and asks you when both changed. From that folder on, your
+usual sync tool carries the saves to every other device.
+
+## How it works
+
 Hozon keeps a folder of save data in sync between a jailbroken Switch 2 and a PC. The
 console mounts its saves the way JKSV does and talks HTTP to a small server on the PC; that
 server exposes the folder you pick, so whatever you already use to move files between your
