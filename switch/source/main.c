@@ -31,10 +31,10 @@ static int g_text_ui; /* 1 = no GL available, use the console UI */
 const char *plat_data_dir(void) { return "sdmc:/switch/hozon"; }
 
 
-/* Title metadata for a game. The console answers for installed titles and for
- * the cartridge that is currently inserted; a cart that is not in the slot has
- * no control data. Every attempt is logged, so the UI log says which source (if
- * any) works on this console. */
+/* Title metadata for a game. The console only has control data for installed
+ * software; a cart-only game answers nothing even with the cartridge inserted
+ * (there is no game-card source). Every attempt is logged, so the UI log says
+ * which source (if any) works on this console. */
 static int ctl_lookup(uint64_t tid, NsApplicationControlData *ctl, u64 *out_sz)
 {
     static const NsApplicationControlSource sources[] = {

@@ -185,9 +185,9 @@ The server listens on the LAN and keeps its history in `hozon-history/` next to 
 ## Cart games: names and icons
 
 Hozon shows each save with the game's name and icon, taken from the console's control data.
-The console answers that for **installed titles and for the cartridge that is currently in
-the slot** — not for a cart that is sitting in a drawer. So a save whose cart is not inserted
-shows `Unknown title` and a neutral icon until you either insert the cart or label it.
+The console only has that for **installed software**: a game that exists on a cartridge and
+is not installed answers nothing, even with the cart inserted (the API has no game-card
+source). Those rows show `Unknown title` and a neutral icon.
 
 You can label them once in `sdmc:/switch/hozon/names.txt`, one line per title:
 
@@ -197,9 +197,8 @@ You can label them once in `sdmc:/switch/hozon/names.txt`, one line per title:
 04008E001F098000 = Nintendo Switch Sports Resort
 ```
 
-The title id is the long hex string under the name in the list. The file is read at start-up,
-and is the way to label saves whose cart is not in the console (an icon still needs the cart
-inserted or the game installed).
+The title id is the long hex string under the name in the list. The file is read at start-up
+and is the only way to name a save whose game is not installed; icons need the game installed.
 
 ## Install on the Switch
 
