@@ -31,9 +31,10 @@ static int g_text_ui; /* 1 = no GL available, use the console UI */
 const char *plat_data_dir(void) { return "sdmc:/switch/hozon"; }
 
 
-/* Title metadata for a game. Only installed titles answer Storage; cart-only
- * games may answer another source. Every attempt is logged, so the UI log says
- * which source (if any) works on this console. */
+/* Title metadata for a game. The console answers for installed titles and for
+ * the cartridge that is currently inserted; a cart that is not in the slot has
+ * no control data. Every attempt is logged, so the UI log says which source (if
+ * any) works on this console. */
 static int ctl_lookup(uint64_t tid, NsApplicationControlData *ctl, u64 *out_sz)
 {
     static const NsApplicationControlSource sources[] = {
@@ -336,8 +337,8 @@ static void start_sync(int dry_run)
 /* ---------------------------------------------------------------- titles */
 
 
-/* Cart-only titles have no control data (libnx has no gamecard source), so
- * their names come from an optional override file:
+/* Titles whose cart is not inserted have no control data, so their names can
+ * come from an optional override file:
  *   sdmc:/switch/hozon/names.txt
  *   0400486024DEC000 = Ocarina of Time
  */
