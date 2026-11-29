@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run tests/run.sh in a throwaway Debian container (the PC has no libcurl-dev).
+# Run tests/run.sh in a throwaway Debian container (so the host needs no libcurl-dev).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 docker run --rm -v "$PWD:/src" -w /src debian:trixie-slim bash -c '

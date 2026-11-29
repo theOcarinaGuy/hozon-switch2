@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Hozon server — the PC end of the Switch save sync.
 
-It serves the Syncthing save folders under /saves over a tiny HTTP API, so the
-Switch .nro (which cannot run Syncthing) can read and write them. the server's
-Syncthing then carries every change on to the PC and the handhelds.
+It serves the save folders under /saves over a tiny HTTP API, so the Switch .nro
+(which cannot run Syncthing) can read and write them. Whatever already syncs
+those folders (Syncthing, rsync, ...) carries every change on to other devices.
 
 API (every request needs header  X-Hozon-Token: <token>):
   GET    /v1/ping                    -> "hozon 1"

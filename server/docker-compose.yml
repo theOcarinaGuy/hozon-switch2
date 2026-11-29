@@ -1,7 +1,7 @@
-# Hozon — HTTP bridge so the Switch .nro can sync into the server's Syncthing
-# save folders. Port 30028.
-#   - bound to the home LAN (the Switch is not on the tailnet) and the tailnet;
-#     no Caddy route, no public hostname, no port forward.
+# Hozon — HTTP bridge so the Switch .nro can sync into a folder of saves
+# (for example one that Syncthing already shares). Port 30028.
+#   - keep it on your LAN: no public hostname, no port forward.
+#     Replace 192.168.1.10 below with this machine's LAN address.
 #   - token in .env (HOZON_TOKEN), mode 0600.
 #   - history/ keeps every file the Switch overwrote or deleted, OUTSIDE the
 #     Syncthing tree.
@@ -22,4 +22,3 @@ services:
       - ./history:/history
     ports:
       - "192.168.1.10:30028:8080"
-      - "100.64.0.10:30028:8080"
