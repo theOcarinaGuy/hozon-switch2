@@ -42,7 +42,6 @@ Switch 2 (hozon.nro) ──HTTP, LAN──▶ hozon-server ──files──▶ 
 * **RetroArch on the Switch**: `sdmc:/retroarch/saves` and `/states` are synced file by file
   against the `retroarch-saves` and `retroarch-states` roots.
 
-![Hozon syncing a Switch 2 save to a folder on the PC](docs/hozon-sync.png)
 
 ## You need (read this first)
 
