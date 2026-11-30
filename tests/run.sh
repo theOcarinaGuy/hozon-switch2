@@ -102,7 +102,19 @@ echo dry >"$T/nand/$A/save.dat"
 run --dry-run
 [ "$(cat "$T/srv/eden/$A/save.dat")" = switch-3 ] && ok "dry run is read-only" || bad "dry run wrote"
 
-echo "### 11. wrong token is refused"
+echo "### 11. a title turned off in settings is skipped"
+echo console-a2 >"$T/nand/$A/save.dat"
+mkdir -p "$T/nand/$B"
+echo console-b2 >"$T/nand/$B/save.dat"
+HOZON_TITLE_OFF=$B run
+[ "$(cat "$T/srv/eden/$A/save.dat")" = console-a2 ] && ok "enabled title synced" || bad "enabled title not synced"
+if [ ! -e "$T/srv/eden/$B/save.dat" ] && [ "$(cat "$T/nand/$B/save.dat")" = console-b2 ]; then
+  ok "disabled title left alone on both sides"
+else
+  bad "disabled title was synced"
+fi
+
+echo "### 12. wrong token is refused"
 sed -i 's/token  = secret/token = nope/' "$T/data/hozon.ini"
 ./linux/hozon-cli >/dev/null 2>&1 && bad "bad token accepted" || ok "bad token refused"
 

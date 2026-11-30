@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "../core/hozon.h"
 #include "../core/plat.h"
@@ -92,6 +93,11 @@ void ui_title_status(uint64_t tid, int status)
 
 int ui_title_enabled(uint64_t tid)
 {
-    (void)tid;
-    return 1;
+    /* HOZON_TITLE_OFF=<16-hex TID> switches one title off, like the settings
+     * screen does on the console. */
+    const char *off = getenv("HOZON_TITLE_OFF");
+    if (!off || !*off) return 1;
+    char buf[17];
+    snprintf(buf, sizeof buf, "%016llX", (unsigned long long)tid);
+    return strcasecmp(off, buf) != 0;
 }
