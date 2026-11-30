@@ -227,6 +227,10 @@ Play, **close the game**, open Hozon, press **A**. Let your sync tool carry the 
 other machine. Before playing there, sync again — the save is one unit, so only one side should
 be writing.
 
+The server needs **write access** to every root it serves and to its history folder — it backs
+up a file there before overwriting it. If you run it as a service, give it that permission;
+otherwise every push from the console fails with an error.
+
 `--setup` is only a convenience: the same binary *is* the server. To run it without the wizard:
 
 ```sh
