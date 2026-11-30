@@ -89,3 +89,9 @@ void ui_title_status(uint64_t tid, int status)
     (void)tid;
     (void)status;
 }
+
+int ui_title_enabled(uint64_t tid)
+{
+    (void)tid;
+    return 1;
+}

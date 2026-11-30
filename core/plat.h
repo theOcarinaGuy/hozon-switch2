@@ -44,3 +44,7 @@ enum {
     TITLE_FAILED,      /* read/write problem */
 };
 void ui_title_status(uint64_t tid, int status);
+
+/* 0 when the user turned this title off on the settings screen; the engine
+ * skips it and says so. */
+int ui_title_enabled(uint64_t tid);

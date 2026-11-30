@@ -23,7 +23,7 @@
 #define COL_AMBER 0xe2a33cffu
 #define COL_RED 0xe2564affu
 
-typedef enum { ST_IDLE, ST_SYNC, ST_CONFLICT, ST_RESULT, ST_HELP } Screen;
+typedef enum { ST_IDLE, ST_SYNC, ST_CONFLICT, ST_RESULT, ST_HELP, ST_SETTINGS } Screen;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
@@ -49,6 +49,8 @@ static char g_conf_what[224], g_conf_l[192], g_conf_r[192];
 static int g_choice, g_for_all;
 
 static char g_help_title[128], g_help_l1[224], g_help_l2[224];
+static UiToggle g_toggles[UI_MAX_TOGGLES];
+static int g_ntoggles, g_sel, g_set_scroll;
 static char g_toast[96];
 static uint64_t g_toast_until_ns;
 static int g_toast_arm;
@@ -113,6 +115,27 @@ void ui_set_user(const char *user)
     pthread_mutex_lock(&g_lock);
     snprintf(g_user, sizeof g_user, "%s", user ? user : "?");
     pthread_mutex_unlock(&g_lock);
+}
+
+void ui_set_toggles(const UiToggle *toggles, int n)
+{
+    pthread_mutex_lock(&g_lock);
+    if (n > UI_MAX_TOGGLES) n = UI_MAX_TOGGLES;
+    memcpy(g_toggles, toggles, (size_t)n * sizeof *toggles);
+    g_ntoggles = n;
+    g_sel = 0;
+    g_set_scroll = 0;
+    pthread_mutex_unlock(&g_lock);
+}
+
+/* Is this title switched off? */
+static int title_off(uint64_t tid)
+{
+    char key[40];
+    snprintf(key, sizeof key, "native:%016llX", (unsigned long long)tid);
+    for (int i = 0; i < g_ntoggles; i++)
+        if (!strcmp(g_toggles[i].key, key)) return !g_toggles[i].on;
+    return 0;
 }
 
 void ui_set_titles(const UiTitle *titles, int n)
@@ -216,6 +239,7 @@ static void status_chip(float x, float y, int status)
     case UI_ST_CHANGED: chip(x, y, "changed", COL_AMBER); break;
     case UI_ST_CONFLICT: chip(x, y, "conflict", COL_RED); break;
     case UI_ST_ERROR: chip(x, y, "error", COL_RED); break;
+    case UI_ST_OFF: chip(x, y, "off", COL_DIM); break;
     default: chip(x, y, "not synced", COL_DIM); break;
     }
 }
@@ -256,7 +280,8 @@ static void draw_list(float W, float H)
         else gfx_rect(pad + 20 * g_scale, y + 10 * g_scale, 56 * g_scale, 56 * g_scale, COL_LINE);
         gfx_text(F_REG24, pad + 96 * g_scale, y + 12 * g_scale, t->name, COL_TEXT);
         gfx_text(F_REG18, pad + 96 * g_scale, y + 46 * g_scale, t->tid_str, COL_DIM);
-        status_chip(W - pad - 170 * g_scale, y + 24 * g_scale, t->status);
+        status_chip(W - pad - 170 * g_scale, y + 24 * g_scale,
+                    title_off(t->tid) ? UI_ST_OFF : t->status);
         y += row_h;
     }
     if (g_ntitles == 0) {
@@ -342,6 +367,31 @@ static void draw_result_modal(float W, float H)
     gfx_text(F_REG18, x + 32 * g_scale, y + 160 * g_scale, "B back to the list", COL_DIM);
 }
 
+static void draw_settings(float W, float H)
+{
+    float pad = 40 * g_scale;
+    gfx_rect(0, 96 * g_scale, W, H - 96 * g_scale, COL_BG);
+    gfx_text(F_BOLD24, pad, 118 * g_scale, "Sync settings", COL_TEXT);
+    gfx_text(F_REG18, pad, 152 * g_scale, "These are kept in sdmc:/switch/hozon/toggles.txt",
+             COL_DIM);
+
+    float y = 196 * g_scale;
+    float row_h = 52 * g_scale;
+    int visible = (int)((H - 260 * g_scale) / row_h);
+    if (visible < 1) visible = 1;
+    for (int i = g_set_scroll; i < g_ntoggles && i < g_set_scroll + visible; i++) {
+        UiToggle *t = &g_toggles[i];
+        int selected = i == g_sel;
+        if (selected) gfx_rect(pad, y - 4 * g_scale, W - 2 * pad, row_h - 4 * g_scale, COL_CARD);
+        gfx_text(F_REG24, pad + 12 * g_scale, y, t->label, selected ? COL_TEXT : COL_DIM);
+        const char *box = t->on ? "[x]" : "[ ]";
+        uint32_t col = t->on ? COL_GREEN : COL_DIM;
+        gfx_text(F_BOLD24, W - pad - gfx_text_width(F_BOLD24, box), y, box, col);
+        y += row_h;
+    }
+    gfx_text(F_REG18, pad, H - 46 * g_scale, "A toggle   D-pad move   B back", COL_DIM);
+}
+
 static void draw_help_modal(float W, float H)
 {
     float cw = 760 * g_scale, ch = 280 * g_scale;
@@ -398,11 +448,28 @@ int ui_frame(uint64_t buttons_down)
                armTicksToNs(armGetSystemTick()) >= g_res_ready_ns) {
         g_res_pending = 0;
         g_screen = ST_RESULT;
+    } else if (g_screen == ST_SETTINGS) {
+        if (down & HidNpadButton_B) {
+            g_screen = ST_IDLE;
+        } else if (down & (HidNpadButton_Down | HidNpadButton_StickLDown)) {
+            if (g_sel + 1 < g_ntoggles) g_sel++;
+        } else if (down & (HidNpadButton_Up | HidNpadButton_StickLUp)) {
+            if (g_sel > 0) g_sel--;
+        } else if (down & HidNpadButton_A && g_ntoggles > 0) {
+            UiToggle *t = &g_toggles[g_sel];
+            t->on = !t->on;
+            ui_toggle_changed(t->key, t->on);
+        }
+        int visible = (int)(((float)gfx_height() - 260 * g_scale) / (52 * g_scale));
+        if (visible < 1) visible = 1;
+        if (g_sel < g_set_scroll) g_set_scroll = g_sel;
+        if (g_sel >= g_set_scroll + visible) g_set_scroll = g_sel - visible + 1;
     } else if (g_screen == ST_IDLE) {
         if (down & HidNpadButton_A) act = UI_ACT_SYNC;
         else if (down & HidNpadButton_X) act = UI_ACT_PREVIEW;
         else if (down & HidNpadButton_Y) act = UI_ACT_USER;
         else if (down & HidNpadButton_Plus) act = UI_ACT_QUIT;
+        else if (down & HidNpadButton_ZL) { g_screen = ST_SETTINGS; g_sel = 0; g_set_scroll = 0; }
         if (down & HidNpadButton_L) g_scroll = g_scroll > 0 ? g_scroll - 1 : 0;
         if (down & HidNpadButton_R) {
             int max = g_ntitles - ROWS_VISIBLE;
@@ -420,6 +487,7 @@ int ui_frame(uint64_t buttons_down)
     if (g_screen == ST_CONFLICT) draw_conflict_modal(W, H);
     if (g_screen == ST_RESULT) draw_result_modal(W, H);
     if (g_screen == ST_HELP) draw_help_modal(W, H);
+    if (g_screen == ST_SETTINGS) draw_settings(W, H);
     if (g_toast[0] && armTicksToNs(armGetSystemTick()) < g_toast_until_ns) {
         float tw = gfx_text_width(F_REG18, g_toast) + 40 * g_scale;
         float tx = (W - tw) / 2, ty = H - 130 * g_scale;

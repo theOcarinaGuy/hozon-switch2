@@ -7,7 +7,7 @@
 
 enum { UI_ACT_NONE, UI_ACT_SYNC, UI_ACT_PREVIEW, UI_ACT_USER, UI_ACT_QUIT };
 
-enum { UI_ST_UNKNOWN = 0, UI_ST_SYNC = 1, UI_ST_CHANGED = 2, UI_ST_CONFLICT = 3, UI_ST_ERROR = 4 };
+enum { UI_ST_UNKNOWN = 0, UI_ST_SYNC = 1, UI_ST_CHANGED = 2, UI_ST_CONFLICT = 3, UI_ST_ERROR = 4, UI_ST_OFF = 5 };
 
 typedef struct {
     uint64_t tid;
@@ -31,6 +31,16 @@ void ui_set_title_status(uint64_t tid, int status);
 void ui_sync_begin(void);
 void ui_sync_end(int in_sync, int sent, int got, int skipped, int warnings, int errors);
 void ui_show_help(const char *title, const char *line1, const char *line2);
+
+#define UI_MAX_TOGGLES 64
+typedef struct {
+    char key[64];
+    char label[96];
+    int on;
+} UiToggle;
+void ui_set_toggles(const UiToggle *toggles, int n);
+/* Implemented in main.c: persists the change to toggles.txt. */
+void ui_toggle_changed(const char *key, int on);
 
 /* Render one frame and process input. Returns a UI_ACT_* when the list is
  * idle and the user pressed an action key. */

@@ -833,6 +833,11 @@ static void sync_native(Ctx *c) {
     }
     for (size_t i = 0; i < nt; i++) {
         NativeTitle *t = &titles[i];
+        if (!ui_title_enabled(t->tid)) {
+            ui_log("  -  %s [%016llX]  off in settings", t->name, (unsigned long long)t->tid);
+            ui_title_status(t->tid, TITLE_SKIPPED);
+            continue;
+        }
         char tid[17], prefix[20];
         snprintf(tid, sizeof tid, "%016llX", (unsigned long long)t->tid);
         snprintf(prefix, sizeof prefix, "%s/", tid);

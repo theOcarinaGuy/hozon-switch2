@@ -201,6 +201,85 @@ static int text_conflict(const char *what, const char *ld, const char *rd, int *
     return CHOICE_SKIP;
 }
 
+
+/* -------------------------------------------------------- toggles (settings) */
+
+/* sdmc:/switch/hozon/toggles.txt turns single saves or folders off without
+ * editing hozon.ini:
+ *   native:0400486024DEC000=0
+ *   folder:retroarch-saves=1
+ * Anything missing counts as on. */
+#define TOGGLES_FILE "sdmc:/switch/hozon/toggles.txt"
+
+static struct { char key[64]; int on; } g_toggles[64];
+static int g_ntoggles;
+
+static int toggle_get(const char *key)
+{
+    for (int i = 0; i < g_ntoggles; i++)
+        if (!strcmp(g_toggles[i].key, key)) return g_toggles[i].on;
+    return 1;
+}
+
+static void toggles_save(void)
+{
+    FILE *f = fopen(TOGGLES_FILE, "w");
+    if (!f) return;
+    fprintf(f, "# 1 = sync, 0 = skip\n");
+    for (int i = 0; i < g_ntoggles; i++)
+        fprintf(f, "%s=%d\n", g_toggles[i].key, g_toggles[i].on);
+    fclose(f);
+}
+
+static void toggles_load(void)
+{
+    FILE *f = fopen(TOGGLES_FILE, "r");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof line, f) && g_ntoggles < 64) {
+        if (line[0] == '#') continue;
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = 0;
+        char *nl = strchr(eq + 1, '\n');
+        if (nl) *nl = 0;
+        snprintf(g_toggles[g_ntoggles].key, sizeof g_toggles[0].key, "%s", line);
+        g_toggles[g_ntoggles].on = atoi(eq + 1) != 0;
+        g_ntoggles++;
+    }
+    fclose(f);
+}
+
+static void toggle_set(const char *key, int on)
+{
+    for (int i = 0; i < g_ntoggles; i++)
+        if (!strcmp(g_toggles[i].key, key)) {
+            g_toggles[i].on = on;
+            toggles_save();
+            return;
+        }
+    if (g_ntoggles < 64) {
+        snprintf(g_toggles[g_ntoggles].key, sizeof g_toggles[0].key, "%s", key);
+        g_toggles[g_ntoggles].on = on;
+        g_ntoggles++;
+        toggles_save();
+    }
+}
+
+int ui_title_enabled(uint64_t tid)
+{
+    char key[40];
+    snprintf(key, sizeof key, "native:%016llX", (unsigned long long)tid);
+    return toggle_get(key);
+}
+
+void ui_toggle_changed(const char *key, int on)
+{
+    toggle_set(key, on);
+    printf("toggle %s=%d\n", key, on);
+    fflush(stdout);
+}
+
 /* -------------------------------------------------- last-run status file */
 
 /* sdmc:/switch/hozon/status.txt keeps the outcome of the last sync, so the
@@ -312,7 +391,19 @@ static int g_cfg_ok;
 static void *sync_thread(void *arg)
 {
     (void)arg;
-    hozon_sync(&g_cfg, &g_st);
+    Config run = g_cfg;
+    int kept = 0;
+    for (int i = 0; i < run.nfolders; i++) {
+        char key[80];
+        snprintf(key, sizeof key, "folder:%s", run.folders[i].name);
+        if (!toggle_get(key)) {
+            ui_log("  -  %s  off in settings", run.folders[i].name);
+            continue;
+        }
+        run.folders[kept++] = run.folders[i];
+    }
+    run.nfolders = kept;
+    hozon_sync(&run, &g_st);
     g_last_insync = g_st.in_sync;
     g_last_sent = g_st.pushed;
     g_last_got = g_st.pulled;
@@ -374,6 +465,31 @@ static void load_name_overrides(UiTitle *titles, size_t n)
     fclose(f);
 }
 
+static UiTitle g_ui_titles[64];
+static int g_nui_titles;
+
+/* The settings screen lists folders first, then every save on the console. */
+static void build_toggles(void)
+{
+    UiToggle t[UI_MAX_TOGGLES];
+    int n = 0;
+    for (int i = 0; i < g_cfg.nfolders && n < UI_MAX_TOGGLES; i++) {
+        snprintf(t[n].key, sizeof t[n].key, "folder:%s", g_cfg.folders[i].name);
+        snprintf(t[n].label, sizeof t[n].label, "%s (folder)", g_cfg.folders[i].name);
+        t[n].on = toggle_get(t[n].key);
+        n++;
+    }
+    for (int i = 0; i < g_nui_titles && n < UI_MAX_TOGGLES; i++) {
+        snprintf(t[n].key, sizeof t[n].key, "native:%016llX", (unsigned long long)g_ui_titles[i].tid);
+        snprintf(t[n].label, sizeof t[n].label, "%s", g_ui_titles[i].name);
+        t[n].on = toggle_get(t[n].key);
+        n++;
+    }
+    printf("toggles: %d (folders %d, titles %d)\n", n, g_cfg.nfolders, g_nui_titles);
+    fflush(stdout);
+    ui_set_toggles(t, n);
+}
+
 static void build_titles(void)
 {
     NativeTitle *titles = NULL;
@@ -409,7 +525,15 @@ static void build_titles(void)
     free(ctl);
     free(titles);
     load_name_overrides(ui, n);
+    {
+        int copy = (int)n;
+        if (copy > (int)(sizeof g_ui_titles / sizeof g_ui_titles[0]))
+            copy = (int)(sizeof g_ui_titles / sizeof g_ui_titles[0]);
+        memcpy(g_ui_titles, ui, (size_t)copy * sizeof *ui);
+        g_nui_titles = copy;
+    }
     ui_set_titles(ui, (int)n);
+    build_toggles();
     free(ui);
 }
 
@@ -465,6 +589,7 @@ int main(void)
     g_cfg_ok = hozon_load_config(&g_cfg) == 0;
 
     status_load();
+    toggles_load();
 
     if (gfx_init() != 0) {
         g_text_ui = 1;
