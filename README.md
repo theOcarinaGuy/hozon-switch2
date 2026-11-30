@@ -289,6 +289,15 @@ cd server/go/hozon-server && ./build.sh          # -> dist/server/
   never made.
 * Automatic background sync. That would need a sysmodule; the .nro syncs when you press A.
 
+## Support
+
+Hozon is free and always will be. If it saves you some time and you'd like to say thanks,
+you can buy me a coffee:
+
+<a href="https://buymeacoffee.com/theocarinaguy"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
+
+Bug reports and ideas are just as welcome, in [Issues](../../issues).
+
 ## Disclaimer
 
 Hozon is unofficial homebrew. It is not affiliated with, endorsed by or supported by Nintendo,
