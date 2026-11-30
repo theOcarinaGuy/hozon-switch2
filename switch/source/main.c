@@ -61,6 +61,42 @@ static int title_cmp(const void *a, const void *b)
     return strcasecmp(((const NativeTitle *)a)->name, ((const NativeTitle *)b)->name);
 }
 
+/* names.txt, applied to the engine's title list as well as the screen. */
+static struct { uint64_t tid; char name[128]; } g_names[64];
+static int g_nnames;
+
+static void names_load(void)
+{
+    FILE *f = fopen("sdmc:/switch/hozon/names.txt", "r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof line, f) && g_nnames < 64) {
+        char *eq = strchr(line, '=');
+        if (!eq || line[0] == '#') continue;
+        *eq = 0;
+        uint64_t tid = strtoull(line, NULL, 16);
+        char *name = eq + 1;
+        while (*name == ' ' || *name == '\t') name++;
+        size_t len = strlen(name);
+        while (len && (name[len - 1] == '\n' || name[len - 1] == '\r' || name[len - 1] == ' '))
+            name[--len] = 0;
+        if (!len) continue;
+        g_names[g_nnames].tid = tid;
+        snprintf(g_names[g_nnames].name, sizeof g_names[0].name, "%s", name);
+        g_nnames++;
+    }
+    fclose(f);
+}
+
+static void apply_name_override(uint64_t tid, char *name, size_t sz)
+{
+    for (int i = 0; i < g_nnames; i++)
+        if (g_names[i].tid == tid) {
+            snprintf(name, sz, "%s", g_names[i].name);
+            return;
+        }
+}
+
 int plat_native_list(NativeTitle **out, size_t *n)
 {
     *out = NULL;
@@ -79,12 +115,14 @@ int plat_native_list(NativeTitle **out, size_t *n)
         snprintf(t->name, sizeof t->name, "Unknown title");
         t->journal = DEFAULT_JOURNAL;
         u64 sz = 0;
+        apply_name_override(t->tid, t->name, sizeof t->name);
         int have_ctl = 0;
         if (ctl && ctl_lookup(t->tid, ctl, &sz) == 0) have_ctl = 1;
         if (have_ctl) {
             NacpLanguageEntry *le = NULL;
             if (R_SUCCEEDED(nacpGetLanguageEntry(&ctl->nacp, &le)) && le && le->name[0])
                 snprintf(t->name, sizeof t->name, "%s", le->name);
+            apply_name_override(t->tid, t->name, sizeof t->name);
             u64 j = ctl->nacp.user_account_save_data_journal_size;
             if (j > 0x20000) t->journal = j - 0x10000 > 0x400000 ? 0x400000 : j - 0x10000;
             else if (j) t->journal = j / 2;
@@ -328,6 +366,19 @@ static void status_save(void)
     fclose(f);
 }
 
+static int engine_to_ui_status(int st)
+{
+    switch (st) {
+    case TITLE_IN_SYNC: return UI_ST_SYNC;
+    case TITLE_SENT: return UI_ST_SYNC;
+    case TITLE_RECEIVED: return UI_ST_SYNC;
+    case TITLE_CONFLICT: return UI_ST_CONFLICT;
+    case TITLE_SKIPPED: return UI_ST_CHANGED;
+    case TITLE_FAILED: return UI_ST_ERROR;
+    default: return UI_ST_UNKNOWN;
+    }
+}
+
 static int status_lookup(uint64_t tid)
 {
     for (int i = 0; i < g_ntstat; i++)
@@ -367,6 +418,8 @@ int ui_conflict(const char *what, const char *ld, const char *rd, int *for_all)
 
 void ui_title_status(uint64_t tid, int status)
 {
+    printf("status %016llX -> %d\n", (unsigned long long)tid, status);
+    fflush(stdout);
     for (int i = 0; i < g_ntstat; i++)
         if (g_tstat[i].tid == tid) {
             g_tstat[i].status = status;
@@ -507,7 +560,7 @@ static void build_titles(void)
         u->status = UI_ST_UNKNOWN;
         {
             int st = status_lookup(u->tid);
-            if (st >= 0) u->status = st;
+            if (st >= 0) u->status = engine_to_ui_status(st);
         }
         u->icon = 0;
         if (ctl && decoded < MAX_ICONS) {
@@ -589,6 +642,7 @@ int main(void)
     g_cfg_ok = hozon_load_config(&g_cfg) == 0;
 
     status_load();
+    names_load();
     toggles_load();
 
     if (gfx_init() != 0) {
