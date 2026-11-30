@@ -42,7 +42,16 @@ static void set_status(const char *fmt, ...)
 static void join_path(char *out, size_t n, const char *cwd, const char *arg)
 {
     char tmp[512];
-    snprintf(tmp, sizeof tmp, "%s%s", arg[0] == '/' ? "" : cwd, arg);
+    if (arg[0] == '/') {
+        snprintf(tmp, sizeof tmp, "%s", arg);
+    } else {
+        size_t cl = strlen(cwd);
+        /* a relative argument needs the separator that CWD/CDUP and LIST rely on */
+        if (cl && cwd[cl - 1] == '/')
+            snprintf(tmp, sizeof tmp, "%s%s", cwd, arg);
+        else
+            snprintf(tmp, sizeof tmp, "%s/%s", cwd, arg);
+    }
     /* normalise */
     char *parts[64];
     int np = 0;
