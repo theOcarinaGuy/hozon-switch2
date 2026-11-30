@@ -11,6 +11,7 @@
 #include <string.h>
 #include <switch.h>
 
+#include "ftp.h"
 #include "gfx.h"
 #include "hozon.h"
 #include "plat.h"
@@ -661,6 +662,7 @@ int main(void)
     }
 
     ui_init(g_nick, g_cfg_ok ? g_cfg.server : "");
+    ui_set_ftp(5000, g_cfg.token);
     if (g_last_hhmm[0]) ui_set_last(g_last_insync, g_last_sent, g_last_got, g_last_hhmm);
     if (g_cfg_ok) {
         build_titles();
@@ -688,6 +690,7 @@ int main(void)
             ui_set_user(g_nick);
         }
     }
+    ftp_stop();
     gfx_shutdown();
 
 out:

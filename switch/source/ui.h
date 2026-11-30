@@ -39,6 +39,8 @@ typedef struct {
     int on;
 } UiToggle;
 void ui_set_toggles(const UiToggle *toggles, int n);
+/* Credentials for the built-in FTP server (row 0 of the settings screen). */
+void ui_set_ftp(uint16_t port, const char *password);
 /* Implemented in main.c: persists the change to toggles.txt. */
 void ui_toggle_changed(const char *key, int on);
 

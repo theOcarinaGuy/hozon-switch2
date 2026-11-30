@@ -256,6 +256,25 @@ You can label them once in `sdmc:/switch/hozon/names.txt`, one line per title:
 The title id is the long hex string under the name in the list. The file is read at start-up
 and is the only way to name a save whose game is not installed; icons need the game installed.
 
+## Moving files without a card reader (FTP)
+
+Hozon carries a small FTP server, so you can put files on the card (or take saves off it)
+while the console is running — no card reader, no second homebrew.
+
+1. Open Hozon, press **ZL** for the settings screen.
+2. The first row is **FTP server** — press **A** to start it. It listens on port **5000**.
+3. From the PC, connect to `ftp://<console-ip>:5000`:
+   - user: anything, e.g. `hozon`
+   - password: the **token from your `hozon.ini`**
+4. It serves the whole card (`sdmc:/`): `LIST`, `RETR`, `STOR`, `DELE`, `MKD`, `RMD`,
+   `RNFR/RNTO`, `SIZE`, `MDTM` — passive mode, which FileZilla, Explorer and WinSCP all use.
+5. Press **A** again to stop it. It also stops when you quit Hozon.
+
+The row shows the port and what it is doing (`listening`, `sending`, `receiving`). While a
+transfer runs the screen stays responsive; the password is the same token the sync uses, so
+anyone on your network who has it can write to the card — keep the server off when you don't
+need it.
+
 ## Install on the Switch
 
 1. Build the NRO (see below) or use the one attached to the release.

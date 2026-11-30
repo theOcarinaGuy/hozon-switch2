@@ -8,6 +8,7 @@
 #include <switch.h>
 #include <time.h>
 
+#include "ftp.h"
 #include "plat.h"
 
 #define MAX_TITLES 64
@@ -51,6 +52,8 @@ static int g_choice, g_for_all;
 static char g_help_title[128], g_help_l1[224], g_help_l2[224];
 static UiToggle g_toggles[UI_MAX_TOGGLES];
 static int g_ntoggles, g_sel, g_set_scroll;
+static uint16_t g_ftp_port = 5000;
+static char g_ftp_pass[128];
 static char g_toast[96];
 static uint64_t g_toast_until_ns;
 static int g_toast_arm;
@@ -114,6 +117,14 @@ void ui_set_user(const char *user)
 {
     pthread_mutex_lock(&g_lock);
     snprintf(g_user, sizeof g_user, "%s", user ? user : "?");
+    pthread_mutex_unlock(&g_lock);
+}
+
+void ui_set_ftp(uint16_t port, const char *password)
+{
+    pthread_mutex_lock(&g_lock);
+    g_ftp_port = port;
+    snprintf(g_ftp_pass, sizeof g_ftp_pass, "%s", password ? password : "");
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -379,14 +390,28 @@ static void draw_settings(float W, float H)
     float row_h = 52 * g_scale;
     int visible = (int)((H - 260 * g_scale) / row_h);
     if (visible < 1) visible = 1;
-    for (int i = g_set_scroll; i < g_ntoggles && i < g_set_scroll + visible; i++) {
-        UiToggle *t = &g_toggles[i];
+    int total = g_ntoggles + 1;
+    for (int i = g_set_scroll; i < total && i < g_set_scroll + visible; i++) {
         int selected = i == g_sel;
         if (selected) gfx_rect(pad, y - 4 * g_scale, W - 2 * pad, row_h - 4 * g_scale, COL_CARD);
-        gfx_text(F_REG24, pad + 12 * g_scale, y, t->label, selected ? COL_TEXT : COL_DIM);
-        const char *box = t->on ? "[x]" : "[ ]";
-        uint32_t col = t->on ? COL_GREEN : COL_DIM;
-        gfx_text(F_BOLD24, W - pad - gfx_text_width(F_BOLD24, box), y, box, col);
+        if (i == 0) {
+            int on = ftp_running();
+            char st[160];
+            ftp_status(st, sizeof st);
+            gfx_text(F_REG24, pad + 12 * g_scale, y, "FTP server", selected ? COL_TEXT : COL_DIM);
+            char sub[200];
+            snprintf(sub, sizeof sub, "port %u, password is the hozon.ini token - %s", g_ftp_port, st);
+            gfx_text(F_REG18, pad + 12 * g_scale, y + 24 * g_scale, sub, COL_DIM);
+            const char *box = on ? "[x]" : "[ ]";
+            gfx_text(F_BOLD24, W - pad - gfx_text_width(F_BOLD24, box), y, box,
+                     on ? COL_GREEN : COL_DIM);
+        } else {
+            UiToggle *t = &g_toggles[i - 1];
+            gfx_text(F_REG24, pad + 12 * g_scale, y, t->label, selected ? COL_TEXT : COL_DIM);
+            const char *box = t->on ? "[x]" : "[ ]";
+            gfx_text(F_BOLD24, W - pad - gfx_text_width(F_BOLD24, box), y, box,
+                     t->on ? COL_GREEN : COL_DIM);
+        }
         y += row_h;
     }
     gfx_text(F_REG18, pad, H - 46 * g_scale, "A toggle   D-pad move   B back", COL_DIM);
@@ -452,16 +477,25 @@ int ui_frame(uint64_t buttons_down)
         if (down & HidNpadButton_B) {
             g_screen = ST_IDLE;
         } else if (down & (HidNpadButton_Down | HidNpadButton_StickLDown)) {
-            if (g_sel + 1 < g_ntoggles) g_sel++;
+            if (g_sel + 1 < g_ntoggles + 1) g_sel++;
         } else if (down & (HidNpadButton_Up | HidNpadButton_StickLUp)) {
             if (g_sel > 0) g_sel--;
-        } else if (down & HidNpadButton_A && g_ntoggles > 0) {
-            UiToggle *t = &g_toggles[g_sel];
-            t->on = !t->on;
-            ui_toggle_changed(t->key, t->on);
+        } else if (down & HidNpadButton_A) {
+            if (g_sel == 0) {
+                if (ftp_running())
+                    ftp_stop();
+                else
+                    ftp_start(g_ftp_port, g_ftp_pass);
+            } else if (g_sel - 1 < g_ntoggles) {
+                UiToggle *t = &g_toggles[g_sel - 1];
+                t->on = !t->on;
+                ui_toggle_changed(t->key, t->on);
+            }
         }
+        int total = g_ntoggles + 1;
         int visible = (int)(((float)gfx_height() - 260 * g_scale) / (52 * g_scale));
         if (visible < 1) visible = 1;
+        if (g_sel >= total) g_sel = total - 1;
         if (g_sel < g_set_scroll) g_set_scroll = g_sel;
         if (g_sel >= g_set_scroll + visible) g_set_scroll = g_sel - visible + 1;
     } else if (g_screen == ST_IDLE) {
