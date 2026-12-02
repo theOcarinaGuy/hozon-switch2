@@ -268,6 +268,9 @@ while the console is running — no card reader, no second homebrew.
    - password: the **token from your `hozon.ini`**
 4. It serves the whole card (`sdmc:/`): `LIST`, `RETR`, `STOR`, `DELE`, `MKD`, `RMD`,
    `RNFR/RNTO`, `SIZE`, `MDTM` — passive mode, which FileZilla, Explorer and WinSCP all use.
+   File managers work too: GNOME Files (*Other Locations → Connect to Server*) and Dolphin.
+   They send `LIST -a` / `LIST -la`; the options are ignored, so a folder whose name starts
+   with `-` has to be opened by its full path.
 5. Press **A** again to stop it. It also stops when you quit Hozon.
 
 The row shows the port and what it is doing (`listening`, `sending`, `receiving`). While a
@@ -293,7 +296,8 @@ docker build -t ounce-devkit /tmp/ounce-devkit
 docker run --rm -u $(id -u):$(id -g) -v "$PWD:/src" -w /src/switch ounce-devkit make   # -> switch/hozon.nro
 # the hbmenu icon is switch/hozon.jpg (256x256 JPEG); delete hozon.nro to rebuild after changing it
 
-bash tests/docker.sh     # end-to-end: real server + engine on a mock Switch, 19 checks, ASan
+bash tests/docker.sh     # end-to-end: real server + engine on a mock Switch, 21 checks, ASan
+                         # + the FTP server on the host, driven by ftplib (8 checks)
 ```
 
 The standalone server is Go, and needs only a Go toolchain to build:

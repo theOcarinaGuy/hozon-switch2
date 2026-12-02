@@ -74,6 +74,21 @@ static void join_path(char *out, size_t n, const char *cwd, const char *arg)
     snprintf(out, n, "%s", res);
 }
 
+/* LIST/NLST may carry ls-style options before the path: GNOME Files (gvfs) sends
+ * "LIST -a", Dolphin "LIST -la". They are not part of the path, so skip every leading
+ * word that starts with '-' (as vsftpd does). What is left is the path, or "." if
+ * nothing is. A directory whose name starts with '-' must be listed by an absolute path. */
+static const char *list_target(const char *arg)
+{
+    const char *p = arg;
+    for (;;) {
+        while (*p == ' ') p++;
+        if (*p != '-') break;
+        while (*p && *p != ' ') p++;
+    }
+    return *p ? p : ".";
+}
+
 static void real_path(char *out, size_t n, const char *cwd, const char *arg)
 {
     char rel[512];
@@ -294,7 +309,7 @@ static void handle_client(int ctrl)
                 if (data_listen < 0) {
                     reply(ctrl, "425 Use PASV first");
                 } else {
-                    real_path(real, sizeof real, cwd, arg[0] ? arg : ".");
+                    real_path(real, sizeof real, cwd, list_target(arg));
                     int d = open_data(data_listen);
                     close(data_listen);
                     data_listen = -1;
